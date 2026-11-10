@@ -111,12 +111,41 @@ def build_report(store, universe, asof, run_dates, new_out, new_pred, extras, pr
     sig, ctl = m[m.group == "signal"], m[m.group == "control"]
     npred_sig = int((store.pred.group == "signal").sum())
     first = store.pred["signal_date"].min() if len(store.pred) else None
+    ports = {slots: replay_portfolio(m, slots, base) for slots, base in ((5, 0.20), (2, 0.50))}
+    months = ((asof - pd.Timestamp(first)).days / 30.4) if first else 0
+    etf_s = extras.get("etf1321")
+    today_sig = store.pred[(store.pred.group == "signal") & (store.pred.signal_date == asof.strftime("%Y-%m-%d"))]
+    budget = C.CAPITAL_YEN / C.SLOTS
+    n_afford = int(sum(1 for r in today_sig.itertuples() if r.close_raw > 0 and budget // (r.close_raw * 100) >= 1))
+    # ---- 要点(短い版。これだけを貼れば、状況が分かる) ----
+    S = ["## 要点(30秒で読む)"]
+    S.append(f"- 記録 {npred_sig:,}件(シグナル)。決済済み(公式): シグナル {len(sig):,}件・対照群 {len(ctl):,}件。経過 {months:.1f}ヶ月(判断は {C.DECISION_N:,}件か{C.DECISION_MONTHS}ヶ月)")
+    if ps is not None:
+        lo_, hi_ = ps["mean"] - 1.96 * ps["se"], ps["mean"] + 1.96 * ps["se"]
+        S.append(f"- シグナル−対照群(日次ペア差): {_f(ps['mean'])}%、95%信頼区間 [{_f(lo_)}, {_f(hi_)}]、{ps['n_days']}営業日" + ("(日数が少なく参考値)" if ps["n_days"] < 30 else ""))
+    else:
+        S.append("- シグナル−対照群: まだ算出できません(同じ日の両方が決済されるまで)")
+    if len(sig):
+        S.append(f"- 平均リターン(コスト前): シグナル {_f(float(sig['return_pct'].mean()))}%(勝率 {(sig['return_pct'] > 0).mean() * 100:.0f}%)" + (f" / 対照群 {_f(float(ctl['return_pct'].mean()))}%" if len(ctl) else ""))
+    for slots in (5, 2):
+        pp = ports[slots]
+        if pp is not None:
+            ev_ = ""
+            if etf_s is not None and len(etf_s):
+                e_ = etf_s.loc[pp["start"]:pp["end"]]
+                if len(e_) > 2:
+                    ev_ = f"、日経225ETF(同期間) {e_.iloc[-1] / e_.iloc[0] - 1:+.1%}"
+            S.append(f"- {slots}枠の再現: 合計 {pp['final']:+.1%}、実現MaxDD {pp['mdd']:.1%}{ev_}(含み損・コストは含まない)")
+    S.append(f"- 今日のシグナル {len(today_sig)}件(1枠{budget:,.0f}円で買える {n_afford}件)")
+    S.append("- 判断: " + ("判断時期の前。結論は出さず、記録だけ見る" if not (len(sig) >= C.DECISION_N or months >= C.DECISION_MONTHS) else "判断時期。下の「判断の準備状況」を見る"))
     L = []
     L.append(f"# 予想記録・採点レポート  {asof:%Y-%m-%d}\n")
     L.append(f"- 処理した営業日: {', '.join(d.strftime('%m/%d') for d in run_dates)}  / 記録開始: {first}")
     L.append(f"- シグナルの予想 {npred_sig:,} 件(決済済み・公式 {len(sig):,} 件) / 対照群 決済済み {len(ctl):,} 件")
     for w in warnings:
         L.append(f"- ⚠ {w}")
+    L.append("")
+    L += S
     L.append("")
     # --- 前回との差 ---
     L.append("## 今回の更新と、前回との差")
@@ -147,16 +176,21 @@ def build_report(store, universe, asof, run_dates, new_out, new_pred, extras, pr
     if len(cand) == 0:
         L.append("今日の条件を満たすシグナルはありません。")
     else:
-        budget = C.CAPITAL_YEN / C.SLOTS
         L.append(f"資金 {C.CAPITAL_YEN:,.0f}円・{C.SLOTS}枠 → 1枠 {budget:,.0f}円。利確=エントリー価格+ATR×{C.TP_M}、損切=エントリー価格−ATR×{C.SL_M}、15営業日で手仕舞い。")
         L.append("同じ日に枠より多く出たら、選び方は自由(特徴量での優先順位づけは効果が確認できなかった)。見送りルール(個別の悪材料・保有中の銘柄)は、手動で確認する。\n")
-        L.append("| 銘柄 | 種類 | 終値(円) | ATR(円) | 利確幅 | 損切幅 | 1枠で買える株数 | 予想 期待値%/勝率 | A/B |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- |")
+        rows_ = []
         for r in cand.sort_values("turnover_oku", ascending=False).itertuples():
             lots = int(budget // (r.close_raw * 100)) if r.close_raw > 0 else 0
-            sh = f"{lots * 100}株" if lots >= 1 else "予算超過(見送り)"
+            if lots >= 1:
+                rows_.append((r, lots))
+        MAX_ROWS = 30
+        L.append("| 銘柄 | 種類 | 終値(円) | ATR(円) | 利確幅 | 損切幅 | 1枠で買える株数 | 予想 期待値%/勝率 | A/B |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- |")
+        for r, lots in rows_[:MAX_ROWS]:
             ab = ("A" if int(r.ruleA) else "-") + ("B" if int(r.ruleB) else "-")
-            L.append(f"| {r.ticker} {names.get(r.ticker, '')} | {r.signal_types} | {r.close_raw:,.0f} | {r.atr_raw:,.1f} | +{C.TP_M * r.atr_raw:,.0f}円 | -{C.SL_M * r.atr_raw:,.0f}円 | {sh} | {_f(float(r.exp_ret), 2)}/{_f(float(r.p_win) * 100, 0, False)}% | {ab} |")
-        L.append(f"\n候補は合計 {len(cand)} 件。A/Bは事前登録のシャドウルール(判断には使わない)。")
+            L.append(f"| {r.ticker} {names.get(r.ticker, '')} | {r.signal_types} | {r.close_raw:,.0f} | {r.atr_raw:,.1f} | +{C.TP_M * r.atr_raw:,.0f}円 | -{C.SL_M * r.atr_raw:,.0f}円 | {lots * 100}株 | {_f(float(r.exp_ret), 2)}/{_f(float(r.p_win) * 100, 0, False)}% | {ab} |")
+        hidden = len(rows_) - min(len(rows_), MAX_ROWS)
+        L.append(f"\nシグナルは合計 {len(cand)} 件。1枠{budget:,.0f}円で買えるのは {len(rows_)} 件で、売買代金の多い順に最大{MAX_ROWS}件を表示" + (f"(残り{hidden}件は省略)" if hidden else "") + "。A/Bは事前登録のシャドウルール(判断には使わない)。")
+        L.append("買えない銘柄も、シグナルの記録と採点にはすべて入っています(採点に資金上限は使っていません)。全件は data/predictions.csv にあります。")
     L.append("")
     # --- 累積成績 ---
     L.append("## 累積成績(公式・コスト前)")
@@ -195,10 +229,8 @@ def build_report(store, universe, asof, run_dates, new_out, new_pred, extras, pr
     L.append("")
     # --- ポートフォリオ再現 ---
     L.append("## ポートフォリオ再現(記録したシグナルから、同じ日の選び方をランダムにして10回の中央値)")
-    ports = {}
     for slots, base in ((5, 0.20), (2, 0.50)):
-        p = replay_portfolio(m, slots, base)
-        ports[slots] = p
+        p = ports[slots]
         if p is None:
             L.append(f"- {slots}枠: 決済済み30件未満のため未計算")
         else:
@@ -230,6 +262,7 @@ def build_report(store, universe, asof, run_dates, new_out, new_pred, extras, pr
     text = "\n".join(L) + "\n"
     (C.REPORT / "archive").mkdir(parents=True, exist_ok=True)
     (C.REPORT / "latest.md").write_text(text, encoding="utf-8")
+    (C.REPORT / "summary.md").write_text(f"# 予想記録 要点 {asof:%Y-%m-%d}\n\n" + "\n".join(S[1:]) + "\n", encoding="utf-8")
     (C.REPORT / "archive" / f"{asof:%Y-%m-%d}.md").write_text(text, encoding="utf-8")
     hist = {"asof": asof.strftime("%Y-%m-%d"), "n_pred_signal": npred_sig, "n_res_signal": len(sig), "n_res_control": len(ctl),
             "mean_signal": float(sig["return_pct"].mean()) if len(sig) else np.nan,
