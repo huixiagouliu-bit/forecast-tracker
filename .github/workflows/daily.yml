@@ -24,6 +24,11 @@ jobs:
           cache: pip
       - name: Install
         run: pip install -r requirements.txt
+      - name: Fundamentals (shadow)
+        continue-on-error: true
+        env:
+          JQUANTS_API_KEY: ${{ secrets.JQUANTS_API_KEY }}
+        run: python -m src.fundamentals
       - name: Run
         run: python -m src.run
       - name: Save results
