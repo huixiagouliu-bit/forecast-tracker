@@ -9,9 +9,12 @@ from . import config as C
 
 
 def resolved_table(store, official_only=True):
-    m = store.pred.merge(store.out[["id", "exit_reason", "return_pct", "entry_date", "exit_date", "hold_days", "resolved_on"]], on="id")
+    m = store.pred.merge(store.out[["id", "exit_reason", "return_pct", "entry_date", "exit_date", "hold_days", "resolved_on",
+                                    "return_open_pct", "gap"]], on="id")
     m = m[m["return_pct"].notna()].copy()
     m["return_pct"] = m["return_pct"].astype(float)
+    m["return_open_pct"] = pd.to_numeric(m["return_open_pct"], errors="coerce")
+    m["gap"] = pd.to_numeric(m["gap"], errors="coerce")
     if official_only:
         m = m[m["official"].astype(int) == 1]
     return m
@@ -207,6 +210,9 @@ def build_report(store, universe, asof, run_dates, new_out, new_pred, extras, pr
                      f"{'(日数が少ないので参考値)' if ps['n_days'] < 30 else ''}")
         else:
             L.append("\n対照群との比較は、同じ日の両方が決済されるまで出せません。")
+        so = sig.dropna(subset=["return_open_pct"])
+        if len(so):
+            L.append(f"\n**ギャップ反映(始値約定)**: シグナル {len(so):,}件で、水準約定 {_f(float(so['return_pct'].mean()))}% → 始値約定 {_f(float(so['return_open_pct'].mean()))}%(ギャップ決済 {so['gap'].mean() * 100:.1f}%)。実運用の目安は始値約定側。")
         L.append("\n### シグナル種類別(予想との比較)\n\n| 種類 | 件数 | 実際の平均% | 予想の期待値% | 実際の勝率% | 予想の勝率% |\n| --- | --- | --- | --- | --- | --- |")
         for k, x in sig.groupby("signal_types"):
             L.append(f"| {k} | {len(x)} | {_f(float(x['return_pct'].mean()))} | {_f(float(x['exp_ret'].astype(float).mean()), 3)} | {(x['return_pct'] > 0).mean() * 100:.1f} | {float(x['p_win'].astype(float).mean()) * 100:.1f} |")
@@ -241,6 +247,13 @@ def build_report(store, universe, asof, run_dates, new_out, new_pred, extras, pr
                 if len(e) > 2:
                     ev = f" / 日経225ETF(同期間) {e.iloc[-1] / e.iloc[0] - 1:+.1%}"
             L.append(f"- {slots}枠×{int(base * 100)}%: 期間 {p['start']:%Y-%m-%d}〜{p['end']:%Y-%m-%d}、合計 {p['final']:+.1%}、実現MaxDD {p['mdd']:.1%}{ev}(コスト0・約{p['n']}件)")
+    try:                                           # 財務フィルターの影の記録(台帳 #26)
+        from .fundamentals import fin_section
+        L.append("")
+        L += fin_section(store, asof)
+        L.append("")
+    except Exception as ex:                        # noqa: BLE001  欄の失敗で本体のレポートを止めない
+        L.append(f"\n## 財務フィルターの影の記録\n- 処理中にエラー: {ex}\n")
     made = make_charts(C.REPORT / "charts", ps, ports.get(5), extras.get("etf1321"))
     for f in made:
         L.append(f"\n![{f}](charts/{f})")

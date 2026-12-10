@@ -40,7 +40,9 @@ class Pipeline:
                 ei, xi = res["entry_i"], res["exit_i"]
                 rows.append({**base, "entry_date": dd.index[ei].strftime("%Y-%m-%d"), "exit_date": dd.index[xi].strftime("%Y-%m-%d"),
                              "exit_reason": res["reason"], "entry_px": res["entry"], "exit_px": res["exit_px"],
-                             "return_pct": round((res["exit_px"] / res["entry"] - 1) * 100, 4), "hold_days": xi - ei})
+                             "return_pct": round((res["exit_px"] / res["entry"] - 1) * 100, 4), "hold_days": xi - ei,
+                             "exit_px_open": res["exit_px_open"], "gap": res["gap"],
+                             "return_open_pct": round((res["exit_px_open"] / res["entry"] - 1) * 100, 4)})
             elif res["status"] == "invalid":
                 rows.append({**base, "entry_date": None, "exit_date": None, "exit_reason": "INVALID",
                              "entry_px": np.nan, "exit_px": np.nan, "return_pct": np.nan, "hold_days": np.nan})

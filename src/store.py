@@ -9,7 +9,8 @@ PRED_COLS = ["id", "group", "ticker", "signal_date", "recorded_at", "late_days",
              "dist_ma200", "ret20", "ruleA", "ruleB", "exp_ret", "p_win",
              "vol20", "above200", "fx6", "universe_version"]
 OUT_COLS = ["id", "group", "ticker", "signal_date", "entry_date", "exit_date", "exit_reason",
-            "entry_px", "exit_px", "return_pct", "hold_days", "resolved_on"]
+            "entry_px", "exit_px", "return_pct", "hold_days", "resolved_on",
+            "exit_px_open", "return_open_pct", "gap"]
 HIST_COLS = ["asof", "n_pred_signal", "n_res_signal", "n_res_control", "mean_signal", "mean_control",
              "paired_mean", "paired_se", "paired_days"]
 

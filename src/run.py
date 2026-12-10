@@ -7,6 +7,7 @@ import numpy as np
 import pandas as pd
 
 from . import config as C
+from .backfill import backfill_open_fill
 from .indicators import prepare
 from .pipeline import Pipeline, trading_calendar
 from .providers import YahooProvider, make_regime_fn
@@ -40,6 +41,9 @@ def main(root=None, provider=None, today=None):
         print(f"取得できた銘柄が少なすぎます({len(raw)}/{len(tickers)})。記録せずに終了します。")
         return 1
     prepared = {t: p for t, df in raw.items() if (p := prepare(df)) is not None}
+    n_ok, n_skip = backfill_open_fill(store, prepared)          # 既存の結果に、始値約定の列を後から埋める(元の列は変えない)
+    if n_ok or n_skip:
+        print(f"始値約定の補完: {n_ok}件 / 補完できず {n_skip}件")
     cal = trading_calendar(prepared)
     asof = cal[-1]
     warnings = []
