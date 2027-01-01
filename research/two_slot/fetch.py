@@ -48,6 +48,6 @@ def one(t):
 
 
 ts = ["1321.T", *pd.read_csv(ROOT / "data/universe.csv")["ticker"]]
-with ThreadPoolExecutor(3) as ex:
+with ThreadPoolExecutor(6) as ex:
     err = [e for e in ex.map(one, ts) if e]
 print("取得", len(list(out.glob("*.pkl"))), "/", len(ts)); print("\n".join(err[:30]))

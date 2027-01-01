@@ -158,9 +158,8 @@ def holm(p):
     return res
 
 
-def verdict(conf, base, ref):
-    h = holm(conf["p"].to_dict())
-    return {k: {"1 Holm": h[k] < (.05 if k in RANKS else .02), "2 コスト0.4%": r["平均0.4"] > 0, "3 上位5銘柄除く": r["上位5銘柄除く"] > 0,
+def verdict(conf, base, ref, h):
+    return {k: {"1 Holm": h["選び方" + k] < (.05 if k in RANKS else .02), "2 コスト0.4%": r["平均0.4"] > 0, "3 上位5銘柄除く": r["上位5銘柄除く"] > 0,
                 "4 2枠": r["無作為での順位"] >= .95 and r["2枠"] > base["1321"] and r["2枠最大下落"] >= -.30,
                 "5 50万円枠": r["買える平均"] > 0 and r["50万円枠"] > 0,
                 "6 参考期間": ref.loc[k, "差"] > 0 and ref.loc[k, "平均0.2"] > 0} for k, r in conf.iterrows()}
