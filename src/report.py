@@ -75,7 +75,7 @@ def replay_portfolio(m, slots, base, seeds=10, init=1_000_000):
     k = int(np.argsort(finals)[len(finals) // 2])
     c = curves[k]
     return {"final": float(np.median(finals)), "mdd": float(((c / c.cummax() - 1).min())), "curve": c,
-            "start": s["entry_date"].min(), "end": s["exit_date"].max(), "n": len(s)}
+            "start": s["entry_date"].min(), "end": s["exit_date"].max(), "n": len(s), "finals": finals}
 
 
 def make_charts(outdir, pstat, port, etf):
@@ -106,7 +106,7 @@ def make_charts(outdir, pstat, port, etf):
     return made
 
 
-def build_report(store, universe, asof, run_dates, new_out, new_pred, extras, prev_hist, warnings):
+def build_report(store, universe, asof, run_dates, new_out, new_pred, extras, prev_hist, warnings, prepared=None):
     names = dict(zip(universe["ticker"], universe["name"]))
     m = resolved_table(store)
     allres = resolved_table(store, official_only=False)
@@ -139,6 +139,14 @@ def build_report(store, universe, asof, run_dates, new_out, new_pred, extras, pr
                 if len(e_) > 2:
                     ev_ = f"、日経225ETF(同期間) {e_.iloc[-1] / e_.iloc[0] - 1:+.1%}"
             S.append(f"- {slots}枠の再現: 合計 {pp['final']:+.1%}、実現MaxDD {pp['mdd']:.1%}{ev_}(含み損・コストは含まない)")
+    real_L = []
+    if prepared is not None:
+        try:                                       # 参考の成績(含み損益・コスト込み、取引終了前の記録を除いた版)
+            from .realistic import realistic_section
+            real_S, real_L = realistic_section(store, prepared, asof, m, ports)
+            S += real_S
+        except Exception as ex:                    # noqa: BLE001  欄の失敗で本体のレポートを止めない
+            real_L = [f"## 参考: より実際に近い成績\n- 処理中にエラー: {ex}"]
     S.append(f"- 今日のシグナル {len(today_sig)}件(1枠{budget:,.0f}円で買える {n_afford}件)")
     S.append("- 判断: " + ("判断時期の前。結論は出さず、記録だけ見る" if not (len(sig) >= C.DECISION_N or months >= C.DECISION_MONTHS) else "判断時期。下の「判断の準備状況」を見る"))
     L = []
@@ -247,6 +255,8 @@ def build_report(store, universe, asof, run_dates, new_out, new_pred, extras, pr
                 if len(e) > 2:
                     ev = f" / 日経225ETF(同期間) {e.iloc[-1] / e.iloc[0] - 1:+.1%}"
             L.append(f"- {slots}枠×{int(base * 100)}%: 期間 {p['start']:%Y-%m-%d}〜{p['end']:%Y-%m-%d}、合計 {p['final']:+.1%}、実現MaxDD {p['mdd']:.1%}{ev}(コスト0・約{p['n']}件)")
+    if real_L:
+        L += [""] + real_L
     try:                                           # 財務フィルターの影の記録(台帳 #26)
         from .fundamentals import fin_section
         L.append("")

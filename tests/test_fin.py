@@ -142,6 +142,7 @@ for line in F.fin_section(st):
     print("   ", line)
 txt = (tmp / "report" / "latest.md").read_text(encoding="utf-8")
 assert "ギャップ反映(始値約定)" in txt and "財務フィルターの影の記録" in txt
+assert "+コスト+含み損益" in txt and "処理中にエラー" not in txt
 print("(5) レポートに欄が出る: OK")
 shutil.rmtree(tmp)
 print("すべて通りました")
