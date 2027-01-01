@@ -12,8 +12,8 @@ import pandas as pd
 import pyarrow.parquet as pq
 
 HERE = Path(__file__).resolve().parent
-START, END = "2016-12-26", "2026-09-18"
-PERIODS = {"探索": ("2018-02-28", "2021-12-30"), "確認": ("2022-01-04", "2024-09-20"), "参考": ("2024-09-24", "2026-09-18")}
+START, END = "2016-12-26", "2024-09-20"      # 2024-09-24 以降は最後の試験用なので、ファイルを開かない
+PERIODS = {"探索": ("2018-02-28", "2021-12-30"), "確認": ("2022-01-04", "2024-09-20")}
 ETF, MONTHS, POOL, RUNS, CHUNK = "13210", (2, 5, 8, 11), 20, 200, 100
 IDEAS = ["V1", "V2", "V3", "V4", "V5", "V6"]
 NUM = ["OP", "NP", "Eq", "TA", "CFO", "FOP", "FNP", "NxFOP", "NxFNp"]
@@ -262,14 +262,14 @@ def main(root, cache, out):
     go = list(x[(x["ETFとの差(年%)"] > 0) & (x["平均との差(年%)"] > 0) & (x["5枠70% 最大下落"] >= -.30) & (x["5枠70% 年平均"] > 0)].sort_values("p").index[:3])
     say("\n確認へ進むもの:", "、".join(go) or "なし")
     if go:
-        K, Z = ev("確認", go), ev("参考", go); show("確認", K); show("参考", Z); k, z = K[1], Z[1]
+        K = ev("確認", go); show("確認", K); k = K[1]
         run, h = 0, {}
         for i, n in enumerate(k["p"].sort_values().index): run = max(run, min(1, k.loc[n, "p"] * (len(go) - i))); h[n] = run
         for n in go:
             a = k.loc[n]; v = {"1 p": h[n] < .05, "2 コスト0.4%でETFに勝つ": a["5枠70% 年平均0.4"] > K[0]["ETF70%年平均0.4"],
-                 "3 最大下落": min(x.loc[n, "5枠70% 最大下落"], a["5枠70% 最大下落"], z.loc[n, "5枠70% 最大下落"]) >= -.30,
-                 "4 最悪の年": min(a["5枠70% 最悪の年"], z.loc[n, "5枠70% 最悪の年"]) >= -.15, "5 運": a["プラスの回"] >= .9 and a["無作為での順位"] >= .9,
-                 "6 上位5銘柄除く": a["上位5銘柄除く差"] > 0, "7 参考": z.loc[n, "ETFとの差(年%)"] > 0 and z.loc[n, "平均との差(年%)"] > 0}
+                 "3 最大下落": min(x.loc[n, "5枠70% 最大下落"], a["5枠70% 最大下落"]) >= -.30,
+                 "4 最悪の年": a["5枠70% 最悪の年"] >= -.15, "5 運": a["プラスの回"] >= .9 and a["無作為での順位"] >= .9,
+                 "6 上位5銘柄除く": a["上位5銘柄除く差"] > 0}
             say(n, "仮合格(再検証待ち)" if all(v.values()) else "不合格", "、".join(f"{i}{'○' if j else '×'}" for i, j in v.items()))
     out.write_text("\n".join(L) + "\n", encoding="utf-8"); del arr; shutil.rmtree(cache)
     print(f"\n終わりました。結果: {out}\n途中の株価は消しました。上の【探索】から下を全部コピーして貼ってください。")
