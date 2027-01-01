@@ -131,7 +131,8 @@ def run(get, n_stock, cal, etf, sector, fund, work, say, clean):
         med[k] = v
     sec = ss / np.where(sn > 0, sn, np.nan); ew = np.cumprod(1 + rs / np.maximum(rn, 1)); ef = etf.reindex(cal).ffill(); ev = ef.to_numpy(float)
     mup, m200 = (ef > ef.rolling(200).mean()).to_numpy(), ef.rolling(200).mean().notna().to_numpy()
-    E = {k: [] for k in TRIG + filters}; ev_s, ev_d, ev_r, ev_x, ev_p, codes = [], [], [], [], [], {}; began = time.time(); start = pos[next(d for d in cal if d >= pd.Timestamp(PER["探索"][0]))]; bad = 0
+    E = {k: [] for k in TRIG + filters}; ev_s, ev_d, ev_p, codes = [], [], [], {}; fr, fx = open(work / "ret.bin", "wb"), open(work / "out.bin", "wb")      # 大きい表はディスクに置く
+    began = time.time(); start = pos[next(d for d in cal if d >= pd.Timestamp(PER["探索"][0]))]; bad = 0
     for j in range(n_stock):                                             # 2回目: 合図と、18通りの売り方
         g = get(j)
         if g is None: continue
@@ -150,12 +151,13 @@ def run(get, n_stock, cal, etf, sector, fund, work, say, clean):
         if fund:
             u = fund[0][d]
             for k in FUND: E[k].append(np.where(u >= 0, fund[1][k][np.maximum(u, 0), j], False))
-        ev_s.append(np.full(len(i), j, "i4")); ev_d.append(np.stack([d, at[i + 1]], 1).astype("i2")); ev_r.append(r); ev_x.append(at[p].astype("i2")); ev_p.append(f["raw"].to_numpy("f4"))
+        ev_s.append(np.full(len(i), j, "i4")); ev_d.append(np.stack([d, at[i + 1]], 1).astype("i2")); fr.write(np.ascontiguousarray(r, "f4").tobytes()); fx.write(np.ascontiguousarray(at[p], "i2").tobytes()); ev_p.append(f["raw"].to_numpy("f4"))
         if j % 500 == 499: say(f"  指標(2/2) {j + 1}/{n_stock}銘柄  残り約{(time.time() - began) / (j + 1) * (n_stock - j - 1) / 60:.1f}分")
-    E = {k: np.concatenate(v) for k, v in E.items()}; stock, D, ret, out, px = map(np.concatenate, (ev_s, ev_d, ev_r, ev_x, ev_p)); del ev_r, ev_x
-    stop = max(i for i, d in enumerate(cal) if d <= pd.Timestamp(PER["探索"][1])); ex = out.max(axis=1) <= stop; say(f"合図 {len(stock):,}件(探索 {ex.sum():,}件)、データの誤りとみなして外した {bad}件")
-    net = np.empty((ex.sum(), 18), "f4"); vs = np.zeros(18); base = ew[D[ex, 1]]
-    for j in range(18): net[:, j] = ret[ex, j] - .2 - (ew[out[ex, j]] / base - 1) * 100
+    E = {k: np.concatenate(v) for k, v in E.items()}; fr.close(); fx.close(); stock, D, px = map(np.concatenate, (ev_s, ev_d, ev_p)); ret, out = (np.memmap(work / f, k, "r", shape=(len(stock), 18)) for f, k in (("ret.bin", "f4"), ("out.bin", "i2")))
+    stop = max(i for i, d in enumerate(cal) if d <= pd.Timestamp(PER["探索"][1])); ex = np.concatenate([out[a:a + 100000].max(axis=1) for a in range(0, len(out), 100000)]) <= stop; say(f"合図 {len(stock):,}件(探索 {ex.sum():,}件)、データの誤りとみなして外した {bad}件")
+    net = np.lib.format.open_memmap(work / "net.npy", mode="w+", dtype="f4", shape=(int(ex.sum()), 18), fortran_order=True); a = 0
+    for lo in range(0, len(ex), 100000):
+        m = ex[lo:lo + 100000]; b = a + int(m.sum()); net[a:b] = ret[lo:lo + 100000][m] - .2 - (ew[out[lo:lo + 100000][m]] / ew[D[lo:lo + 100000, 1][m]][:, None] - 1) * 100; a = b
     Q = {k: v[ex] for k, v in E.items()}; S, cnt, good, mean, t, sc, top = search(Q, net, D[ex, 0] - start, stop - start + 1, filters, say)
     L = np.array([len(s[1]) for s in S]); fu = np.array([any(k >= len(PRICE) for k in s[1]) for s in S]); say(f"\n【総当たり 探索】{len(S) * 18:,}通り、取引が足りるもの {good.sum() * 18:,}通り")
     say("上乗せ(コスト後・%)  絞り込みの数ごと: " + "、".join(f"{n}個 平均{np.mean(mean[good & (L == n)]):+.3f} プラス{np.mean(mean[good & (L == n)] > 0):.0%}" for n in range(4) if (good & (L == n)).any()))
@@ -169,15 +171,18 @@ def run(get, n_stock, cal, etf, sector, fund, work, say, clean):
     say(f"偶然の最高点: 中央値 {np.median(top):.2f}、上位5% {np.quantile(top, .95):.2f} / 本物の最高点 {np.nanmax(sc):.2f}(直した p={adj(np.nanmax(sc)):.3f})")
     order = np.argsort(-np.nan_to_num(sc.ravel(), nan=-99))[:200]; order = [o for o in order if np.isfinite(sc.ravel()[o])]
     for o in order[:5]: i, j = divmod(int(o), 18); say(f"  上位 {name(S[i], filters, j)}  点数{sc[i, j]:.2f} t{t[i, j]:.2f} 上乗せ{mean[i, j]:+.2f}% 合図{cnt[i, 0]:,}件・{cnt[i, 1]}日")
-    def made(i, j):
-        """保有中の合図を除いた取引の表(両方の期間)。"""
+    def mask(i):
         m = E[TRIG[S[i][0]]].copy()
         for k in S[i][1]: m &= E[filters[k]]
-        r, busy = [], {}
-        for q in np.flatnonzero(m):                                      # 銘柄ごとに日付順に並んでいる
-            if D[q, 0] <= busy.get(stock[q], -1): continue
-            busy[stock[q]] = out[q, j]; r.append((codes[stock[q]], cal[D[q, 0]], cal[D[q, 1]], cal[out[q, j]], float(ret[q, j]), float(px[q])))
-        return m, pd.DataFrame(r, columns=["ticker", "sig", "entry", "exit", "ret", "px"]).sort_values(["sig", "ticker"]).reset_index(drop=True)
+        return m
+    def made(m, j):
+        """保有中の合図を除いた取引の表(両方の期間)。銘柄ごとに日付順に並んでいる。"""
+        w = np.flatnonzero(m); z = np.asarray(out[w, j]); keep, last, till = [], -1, -1
+        for n, (a, d, x) in enumerate(zip(stock[w].tolist(), D[w, 0].tolist(), z.tolist())):
+            if a == last and d <= till: continue
+            last, till = a, x; keep.append(n)
+        w, z = w[keep], z[keep]
+        return pd.DataFrame({"ticker": [codes[a] for a in stock[w].tolist()], "sig": cal[D[w, 0]], "entry": cal[D[w, 1]], "exit": cal[z], "ret": np.asarray(ret[w, j], float), "px": px[w].astype(float)}).sort_values(["sig", "ticker"]).reset_index(drop=True)
     price = {codes[j]: j for j in codes}; cw, ce = pd.Series(ew, index=cal), pd.Series(ev, index=cal)
     def test(s, period, hold):
         a, b = PER[period]; yrs = (pd.Timestamp(b) - pd.Timestamp(a)).days / 365.25; q = s[(s["sig"] >= a) & (s["exit"] <= b)].reset_index(drop=True); r = {"件数": len(q), "買う日": q["sig"].nunique()}
@@ -186,10 +191,11 @@ def run(get, n_stock, cal, etf, sector, fund, work, say, clean):
         w = q.groupby("ticker")["ret"].sum().nlargest(5).index; r |= trades(q) | {"買う日": q["sig"].nunique(), "勝率": (q["ret"] > .2).mean(), "p": max(r["p 平均との差"], r["p ETFとの差"]), "上位5銘柄除く": q.loc[~q["ticker"].isin(w), "ret"].mean() - .2}
         cl = pd.DataFrame({c: get(price[c])[4].astype("f4") for c in sorted(q["ticker"].unique())}).reindex(cal); return r | book(q, cl, a, b, yrs)
     go, seen = [], []
-    for o in order:
-        i, j = divmod(int(o), 18); m, s = made(i, j); m = m & ex
+    for n, o in enumerate(order, 1):
+        i, j = divmod(int(o), 18); full = mask(i); m = full & ex
+        if n % 20 == 0: say(f"  候補 {n}/{len(order)}を確認中")
         if any((m & z).sum() >= .5 * min(m.sum(), z.sum()) for z in seen): continue
-        p = s[(s["sig"] >= PER["探索"][0]) & (s["exit"] <= PER["探索"][1])]; d = (p["ret"] - .2 - (p["exit"].map(ce) / p["entry"].map(ce) - 1) * 100).groupby(p["sig"]).mean().mean()
+        s = made(full, j); p = s[(s["sig"] >= PER["探索"][0]) & (s["exit"] <= PER["探索"][1])]; d = (p["ret"] - .2 - (p["exit"].map(ce) / p["entry"].map(ce) - 1) * 100).groupby(p["sig"]).mean().mean()
         if len(p) < 30 or p["ret"].mean() <= .2 or d <= 0: continue
         e = test(s, "探索", HOLD[EX[j][2]])
         if e["2枠 年平均"] <= 0 or e["2枠 最大下落"] < -.30: continue
@@ -292,5 +298,7 @@ def on_pc(root, cache, out):
 if __name__ == "__main__":
     H = Path(__file__).resolve().parent
     if sys.argv[1:2] == ["yahoo"]: yahoo(sys.argv[2], H / "cache"); shutil.rmtree(H / "cache")
-    elif sys.argv[1:2] == ["pc"]: on_pc(Path(sys.argv[2] if len(sys.argv) > 2 else "~/stock-research/data_std").expanduser(), H / "cache", H / "result.txt")
+    elif sys.argv[1:2] == ["pc"]:
+        try: on_pc(Path(sys.argv[2] if len(sys.argv) > 2 else "~/stock-research/data_std").expanduser(), H / "cache", H / "result.txt")
+        except KeyboardInterrupt: print("\n止めました。同じ行をもう一度貼ると、続きから動きます。")
     else: print(__doc__)
