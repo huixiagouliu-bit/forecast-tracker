@@ -75,7 +75,7 @@ def main(root=None, provider=None, today=None):
         print(f"{d:%Y-%m-%d}: 決済 {len(o)} 件 / 新規シグナル {sum(1 for x in p if x['group'] == 'signal')} 件")
 
     prev = store.hist.iloc[-1] if len(store.hist) else None
-    text, hist = build_report(store, universe, asof, dates, new_out, new_pred, extras, prev, warnings)
+    text, hist = build_report(store, universe, asof, dates, new_out, new_pred, extras, prev, warnings, prepared)
     store.add_history(hist)
     store.save_state({"last_processed_date": asof.strftime("%Y-%m-%d"), "universe_version": uv,
                       "updated_at": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")})
