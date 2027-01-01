@@ -12,7 +12,7 @@ def busy():
     """lab.run が動いているか。"""
     for p in Path("/proc").glob("[0-9]*/cmdline"):
         try:
-            if b"lab.run" in p.read_bytes(): return True
+            if b"lab.run" in p.read_bytes().split(b"\0"): return True
         except OSError: pass
     return False
 
