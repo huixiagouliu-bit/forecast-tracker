@@ -208,7 +208,7 @@ def run(get, n_stock, cal, etf, sector, fund, work, say, clean):
         if c["件数"] < 30: V.append(f"{n}: 不合格(取引が少なすぎて判断できない)"); continue
         v = [pa < .05, c["p"] < .005, c["件数"] >= 100 and c["買う日"] >= 40, c["平均"] - .2 > 0 and c["上位5銘柄除く"] > 0, c["2枠 年平均"] > gK, c["2枠 最大下落"] >= -.30 and c["2枠 最悪の年"] >= -.15, c["プラスの回"] >= .8]
         V.append(f"{n}: {'全部の線を満たす' if all(v) else '不合格'}" + "".join(f" {k + 1}{'○' if z else '×'}" for k, z in enumerate(v)))
-    if go: say(f"1321 年平均 探索 {gE:.4f} 確認 {gK:.4f}"); say(pd.DataFrame(Tb).to_string()); say("\n".join(V))
+    if go: say(f"1321 年平均 探索 {gE:.4f} 確認 {gK:.4f}"); say("\n" + pd.DataFrame(Tb).to_string()); say("\n".join(V))
     return {"top": top, "best": np.nanmax(sc), "p": adj(np.nanmax(sc)), "S": S, "sc": sc, "t": t, "mean": mean, "ev": (E, stock, D, ret, out), "go": go}
 
 
